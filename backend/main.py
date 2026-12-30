@@ -66,7 +66,7 @@ class SQLiteConnection:
 @contextmanager
 def get_db():
     if IS_PG:
-        conn = PGConnection(psycopg.connect(DATABASE_URL, row_factory=dict_row))
+        conn = PGConnection(psycopg.connect(DATABASE_URL, row_factory=dict_row, prepare_threshold=0))
     else:
         raw = sqlite3.connect(DB_PATH)
         raw.row_factory = sqlite3.Row
