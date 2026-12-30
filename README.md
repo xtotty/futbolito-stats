@@ -28,22 +28,37 @@ averigua tu IP local (`ip addr` o `hostname -I`) y que entren a
 
 ## Publicar en internet (gratis)
 
-La opción más fácil es [Render.com](https://render.com):
+La app corre en dos modos según la variable de entorno `DATABASE_URL`:
 
-1. Sube este proyecto a GitHub (botón "Add file" → "Upload files" en tu repo).
-2. En Render: **New → Web Service → conecta tu repo de GitHub**.
+- **Sin `DATABASE_URL`** → usa SQLite local (`backend/futbol.db`), ideal para probar.
+- **Con `DATABASE_URL`** → usa PostgreSQL (Neon), ideal para producción.
+
+### Paso 1: Base de datos (Neon)
+
+1. Crea cuenta gratis en [neon.tech](https://neon.tech) (puedes registrarte con GitHub).
+2. Crea un proyecto y copia la **cadena de conexión** que empieza con `postgresql://`.
+
+### Paso 2: Hosting (Render)
+
+1. El código ya está en GitHub: `xtotty/futbolito-stats`.
+2. En [render.com](https://render.com): **New → Web Service → conecta el repo**.
 3. Configuración:
    - **Build command:** `pip install -r requirements.txt`
-   - **Start command:** `venv/bin/python -m uvicorn backend.main:app --host 0.0.0.0 --port $PORT`
-     (o mejor: `pip install -r requirements.txt && uvicorn backend.main:app --host 0.0.0.0 --port $PORT`
-     si Render ya crea el entorno)
-4. Dale a **Create Web Service** y espera. Te dará una URL tipo
-   `https://futbolito-stats.onrender.com` que ya pueden abrir todos.
+   - **Start command:** `uvicorn backend.main:app --host 0.0.0.0 --port $PORT`
+   - **Instance type:** Free
+4. En **Environment Variables** agrega:
+   - `DATABASE_URL` = la cadena de conexión de Neon
+5. **Create Web Service** y espera el deploy. Te dará una URL tipo
+   `https://futbolito-stats.onrender.com`.
 
-**Nota:** en el plan gratuito de Render los datos se guardan en un archivo
-SQLite que se borra si el servicio se reinicia. Para no perder datos a futuro
-se puede migrar a una base de datos gratuita (Neon, Supabase) — pídeselo a tu
-programa de confianza. 😄
+### Paso 3: Instalar en el celular
+
+- **iPhone:** abre la URL en Safari → botón Compartir → "Agregar a Pantalla de Inicio".
+- **Android:** abre la URL en Chrome → menú → "Instalar aplicación" (o el banner de instalación).
+
+**Nota:** en el plan gratuito de Render el servicio "duerme" tras 15 minutos sin
+uso; la primera carga después de eso tarda ~30-60 segundos en despertar. Los
+datos viven en Neon, así que nunca se pierden.
 
 ## Estructura
 
