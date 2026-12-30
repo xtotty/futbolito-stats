@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0f172a">
+  <title>Futbolito Stats</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/icon-192.png">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div id="app">
+    <!-- Login / Registro -->
+    <section id="view-auth" class="view">
+      <div class="pitch-bg"></div>
+      <div class="auth-card">
+        <div class="ball-wrap"><div class="ball">⚽</div><div class="ball-shadow"></div></div>
+        <h1>Futbolito Stats</h1>
+        <p class="subtitle">Goles, asistencias, ranking y MVP del fimie</p>
+        <div class="tabs">
+          <button id="tab-login" class="tab active">Iniciar sesión</button>
+          <button id="tab-register" class="tab">Registrarse</button>
+        </div>
+        <form id="form-auth">
+          <input id="auth-name" type="text" placeholder="Tu nombre" autocomplete="username" required>
+          <input id="auth-pin" type="password" inputmode="numeric" pattern="\d{4}" maxlength="4" placeholder="PIN de 4 dígitos" required>
+          <select id="auth-position" class="hidden">
+            <option value="delantero">⚡ Delantero</option>
+            <option value="mediocampo">🎯 Mediocampo</option>
+            <option value="defensa">🛡️ Defensa</option>
+            <option value="arquero">🧤 Arquero</option>
+          </select>
+          <button type="submit" class="btn-primary" id="auth-submit">Entrar</button>
+        </form>
+        <p id="auth-error" class="error"></p>
+      </div>
+    </section>
+
+    <!-- Lista de partidos -->
+    <section id="view-matches" class="view hidden">
+      <header class="topbar">
+        <h1>⚽ <span class="grad-text">Futbolito</span> Stats</h1>
+        <button id="btn-logout" class="btn-icon" title="Salir">⏻</button>
+      </header>
+      <nav class="bottom-nav">
+        <button class="nav-btn active" data-view="matches">📅<span>Partidos</span></button>
+        <button class="nav-btn" data-view="teams">👕<span>Equipos</span></button>
+        <button class="nav-btn" data-view="ranking">🏆<span>Ranking</span></button>
+        <button class="nav-btn" data-view="profile">👤<span>Perfil</span></button>
+      </nav>
+      <main class="content">
+        <div class="row-between">
+          <h2>Partidos</h2>
+          <div style="display:flex;gap:8px">
+            <button id="btn-timeline" class="btn-secondary small">📜 Historial</button>
+            <button id="btn-new-match" class="btn-primary small">+ Nuevo</button>
+          </div>
+        </div>
+        <div id="match-list"></div>
+      </main>
+    </section>
+
+    <!-- Nuevo partido -->
+    <section id="view-new-match" class="view hidden">
+      <header class="topbar">
+        <button id="btn-back-matches" class="btn-icon">←</button>
+        <h1>Nuevo partido</h1>
+      </header>
+      <main class="content">
+        <form id="form-new-match" class="card">
+          <label>Fecha
+            <input type="date" id="nm-date" required>
+          </label>
+          <label>Equipo A
+            <select id="nm-team-a" required></select>
+          </label>
+          <label>Equipo B
+            <select id="nm-team-b" required></select>
+          </label>
+          <label>Descripción (opcional)
+            <input type="text" id="nm-desc" placeholder="Ej: Partido del domingo en la cancha">
+          </label>
+          <p class="hint">💡 Si aún no hay equipos, créalos primero en la pestaña 👕 Equipos.</p>
+          <button type="submit" class="btn-primary">Crear partido</button>
+        </form>
+      </main>
+    </section>
+
+    <!-- Historial / timeline -->
+    <section id="view-timeline" class="view hidden">
+      <header class="topbar">
+        <button id="btn-back-timeline" class="btn-icon">←</button>
+        <h1>📜 <span class="grad-text">Historial</span></h1>
+      </header>
+      <main class="content">
+        <p class="hint">Todos los partidos en orden cronológico, con el goleador y los MVP de cada uno.</p>
+        <div id="timeline-list"></div>
+      </main>
+    </section>
+
+    <!-- Detalle de partido -->
+    <section id="view-match-detail" class="view hidden">
+      <header class="topbar">
+        <button id="btn-back-detail" class="btn-icon">←</button>
+        <h1 id="detail-title">Partido</h1>
+      </header>
+      <main class="content">
+        <div id="detail-info" class="card"></div>
+        <div class="row-between">
+          <h2>Jugadores</h2>
+          <button id="btn-add-player" class="btn-primary small">+ Agregar</button>
+        </div>
+        <div id="detail-players"></div>
+        <h2>👑 MVP del partido</h2>
+        <div id="detail-mvp" class="card"></div>
+      </main>
+    </section>
+
+    <!-- Agregar jugador al partido -->
+    <section id="view-add-player" class="view hidden">
+      <header class="topbar">
+        <button id="btn-back-addplayer" class="btn-icon">←</button>
+        <h1>Agregar jugador</h1>
+      </header>
+      <main class="content">
+        <form id="form-add-player" class="card">
+          <label>Jugador
+            <select id="ap-user" required></select>
+          </label>
+          <label>Equipo en este partido
+            <select id="ap-team" required>
+              <option value="A">Equipo A</option>
+              <option value="B">Equipo B</option>
+            </select>
+          </label>
+          <div class="two-cols">
+            <label>⚽ Goles
+              <input type="number" id="ap-goals" min="0" max="99" value="0">
+            </label>
+            <label>🅰️ Asistencias
+              <input type="number" id="ap-assists" min="0" max="99" value="0">
+            </label>
+          </div>
+          <button type="submit" class="btn-primary">Guardar</button>
+        </form>
+      </main>
+    </section>
+
+    <!-- Equipos -->
+    <section id="view-teams" class="view hidden">
+      <header class="topbar">
+        <h1>👕 <span class="grad-text">Equipos</span></h1>
+        <button id="btn-logout-teams" class="btn-icon" title="Salir">⏻</button>
+      </header>
+      <nav class="bottom-nav">
+        <button class="nav-btn" data-view="matches">📅<span>Partidos</span></button>
+        <button class="nav-btn active" data-view="teams">👕<span>Equipos</span></button>
+        <button class="nav-btn" data-view="ranking">🏆<span>Ranking</span></button>
+        <button class="nav-btn" data-view="profile">👤<span>Perfil</span></button>
+      </nav>
+      <main class="content">
+        <form id="form-new-team" class="card">
+          <label>Crear equipo nuevo
+            <input type="text" id="nt-name" placeholder="Ej: Los Halcones" maxlength="40" required>
+          </label>
+          <button type="submit" class="btn-primary">Crear equipo</button>
+        </form>
+        <h2>Mi equipo</h2>
+        <div class="card">
+          <select id="my-team-select"></select>
+          <p class="hint">Elige el equipo al que perteneces. Sirve para pre-llenar tu equipo al anotarte en un partido.</p>
+        </div>
+        <h2>Todos los equipos</h2>
+        <div id="team-list"></div>
+      </main>
+    </section>
+
+    <!-- Ranking -->
+    <section id="view-ranking" class="view hidden">
+      <header class="topbar">
+        <h1>🏆 <span class="grad-text">Ranking</span></h1>
+        <button id="btn-logout-ranking" class="btn-icon" title="Salir">⏻</button>
+      </header>
+      <nav class="bottom-nav">
+        <button class="nav-btn" data-view="matches">📅<span>Partidos</span></button>
+        <button class="nav-btn" data-view="teams">👕<span>Equipos</span></button>
+        <button class="nav-btn active" data-view="ranking">🏆<span>Ranking</span></button>
+        <button class="nav-btn" data-view="profile">👤<span>Perfil</span></button>
+      </nav>
+      <main class="content">
+        <div class="row-between">
+          <p class="hint" style="margin:0">2 pts por gol ⚽ + 1 pt por asistencia 🅰️</p>
+          <button id="btn-history" class="btn-primary small">📜 Stats pasadas</button>
+        </div>
+        <div id="ranking-list"></div>
+      </main>
+    </section>
+
+    <!-- Stats pasadas -->
+    <section id="view-history" class="view hidden">
+      <header class="topbar">
+        <button id="btn-back-history" class="btn-icon">←</button>
+        <h1>📜 Stats pasadas</h1>
+      </header>
+      <main class="content">
+        <div class="card">
+          <p class="hint" style="margin-top:0">Anota aquí los goles y asistencias de los partidos que ya jugaron (se suman al ranking). Puedes hacer una entrada por jugador con el total de los partidos pasados, o una por partido.</p>
+          <form id="form-history">
+            <label>Jugador
+              <select id="h-user" required></select>
+            </label>
+            <div class="two-cols">
+              <label>⚽ Goles
+                <input type="number" id="h-goals" min="0" max="999" value="0" required>
+              </label>
+              <label>🅰️ Asistencias
+                <input type="number" id="h-assists" min="0" max="999" value="0" required>
+              </label>
+            </div>
+            <label>👑 Veces que fue MVP (en partidos pasados)
+              <input type="number" id="h-mvps" min="0" max="99" value="0">
+            </label>
+            <label>Nota (opcional)
+              <input type="text" id="h-desc" placeholder="Ej: Total de los primeros 6 partidos" maxlength="60">
+            </label>
+            <button type="submit" class="btn-primary">Agregar stats</button>
+          </form>
+        </div>
+        <h2>Registros</h2>
+        <div id="history-list"></div>
+      </main>
+    </section>
+
+    <!-- Perfil -->
+    <section id="view-profile" class="view hidden">
+      <header class="topbar">
+        <h1>👤 <span class="grad-text">Mi perfil</span></h1>
+        <button id="btn-logout-profile" class="btn-icon" title="Salir">⏻</button>
+      </header>
+      <nav class="bottom-nav">
+        <button class="nav-btn" data-view="matches">📅<span>Partidos</span></button>
+        <button class="nav-btn" data-view="teams">👕<span>Equipos</span></button>
+        <button class="nav-btn" data-view="ranking">🏆<span>Ranking</span></button>
+        <button class="nav-btn active" data-view="profile">👤<span>Perfil</span></button>
+      </nav>
+      <main class="content">
+        <div id="profile-card" class="card"></div>
+        <h2>Mis partidos</h2>
+        <div id="profile-matches"></div>
+      </main>
+    </section>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/app.js"></script>
+</body>
+</html>
