@@ -1,4 +1,4 @@
-const CACHE = "futbolito-v4";
+const CACHE = "futbolito-v5";
 const ASSETS = [
   "/",
   "/index.html",

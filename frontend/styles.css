@@ -33,6 +33,23 @@ body {
   color: transparent;
 }
 
+/* ---------- Splash de carga ---------- */
+#view-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.splash { text-align: center; width: 100%; max-width: 380px; }
+.splash-msg {
+  margin-top: 26px;
+  color: var(--dim);
+  font-size: 15px;
+  min-height: 42px;
+  line-height: 1.4;
+}
+#btn-retry { margin-top: 10px; width: auto; padding: 12px 34px; }
+
 /* ---------- Auth ---------- */
 #view-auth {
   display: flex;

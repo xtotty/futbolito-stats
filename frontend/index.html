@@ -12,8 +12,17 @@
 </head>
 <body>
   <div id="app">
+    <!-- Pantalla de carga -->
+    <section id="view-loading" class="view">
+      <div class="splash">
+        <div class="ball-wrap"><div class="ball">⚽</div><div class="ball-shadow"></div></div>
+        <p id="splash-msg" class="splash-msg">Cargando…</p>
+        <button id="btn-retry" class="btn-primary hidden">Reintentar</button>
+      </div>
+    </section>
+
     <!-- Login / Registro -->
-    <section id="view-auth" class="view">
+    <section id="view-auth" class="view hidden">
       <div class="pitch-bg"></div>
       <div class="auth-card">
         <div class="ball-wrap"><div class="ball">⚽</div><div class="ball-shadow"></div></div>

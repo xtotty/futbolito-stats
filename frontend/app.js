@@ -20,17 +20,40 @@ function toast(msg) {
   t._timer = setTimeout(() => t.classList.add("hidden"), 3000);
 }
 
-async function api(path, options = {}) {
+async function api(path, options = {}, opts = {}) {
+  const { timeout = 30000, retries = 2, onWait = null } = opts;
   const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
   if (token) headers["Authorization"] = "Bearer " + token;
-  const res = await fetch(API + path, { ...options, headers });
-  if (res.status === 401) {
-    logout();
-    throw new Error("Sesión expirada");
+  let lastErr = new Error("No se pudo conectar con el servidor. Revisa tu internet.");
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    if (attempt > 0 && onWait) onWait(attempt);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeout);
+    try {
+      const res = await fetch(API + path, { ...options, headers, signal: controller.signal });
+      if (res.status === 401) {
+        logout();
+        throw new Error("Sesión expirada, vuelve a entrar");
+      }
+      if ([502, 503, 504].includes(res.status)) {
+        lastErr = new Error("El servidor se está despertando, espera un momento...");
+      } else {
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.detail || "Error del servidor");
+        return data;
+      }
+    } catch (err) {
+      if (err.name === "AbortError" || err instanceof TypeError) {
+        lastErr = new Error("No se pudo conectar con el servidor. Revisa tu internet.");
+      } else {
+        throw err;
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+    if (attempt < retries) await new Promise((r) => setTimeout(r, 3000));
   }
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.detail || "Error");
-  return data;
+  throw lastErr;
 }
 
 function logout() {
@@ -611,13 +634,32 @@ function formatDate(iso) {
 }
 
 // ---------- Inicio ----------
+function showLoading(msg) {
+  $("btn-retry").classList.add("hidden");
+  show("view-loading");
+  $("splash-msg").textContent = msg;
+}
+
+function showConnError(msg) {
+  show("view-loading");
+  $("splash-msg").textContent = msg;
+  $("btn-retry").classList.remove("hidden");
+}
+
+$("btn-retry").addEventListener("click", () => enterApp());
+
 async function enterApp() {
+  showLoading("Conectando...");
   try {
-    const data = await api("/me");
+    const data = await api("/me", {}, {
+      retries: 4,
+      onWait: () => showLoading("Despertando el servidor, un momento..."),
+    });
     currentUser = data.user;
     await loadMatches();
-  } catch {
-    logout();
+  } catch (err) {
+    if (!token) return;
+    showConnError(err.message);
   }
 }
 
