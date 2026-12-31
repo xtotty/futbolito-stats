@@ -54,10 +54,10 @@
         <button id="btn-logout" class="btn-icon" title="Salir">⏻</button>
       </header>
       <nav class="bottom-nav">
+        <button class="nav-btn" data-view="home">🏠<span>Inicio</span></button>
         <button class="nav-btn active" data-view="matches">📅<span>Partidos</span></button>
         <button class="nav-btn" data-view="teams">👕<span>Equipos</span></button>
         <button class="nav-btn" data-view="ranking">🏆<span>Ranking</span></button>
-        <button class="nav-btn" data-view="profile">👤<span>Perfil</span></button>
       </nav>
       <main class="content">
         <div class="row-between">
@@ -164,10 +164,10 @@
         <button id="btn-logout-teams" class="btn-icon" title="Salir">⏻</button>
       </header>
       <nav class="bottom-nav">
+        <button class="nav-btn" data-view="home">🏠<span>Inicio</span></button>
         <button class="nav-btn" data-view="matches">📅<span>Partidos</span></button>
         <button class="nav-btn active" data-view="teams">👕<span>Equipos</span></button>
         <button class="nav-btn" data-view="ranking">🏆<span>Ranking</span></button>
-        <button class="nav-btn" data-view="profile">👤<span>Perfil</span></button>
       </nav>
       <main class="content">
         <form id="form-new-team" class="card">
@@ -193,10 +193,10 @@
         <button id="btn-logout-ranking" class="btn-icon" title="Salir">⏻</button>
       </header>
       <nav class="bottom-nav">
+        <button class="nav-btn" data-view="home">🏠<span>Inicio</span></button>
         <button class="nav-btn" data-view="matches">📅<span>Partidos</span></button>
         <button class="nav-btn" data-view="teams">👕<span>Equipos</span></button>
         <button class="nav-btn active" data-view="ranking">🏆<span>Ranking</span></button>
-        <button class="nav-btn" data-view="profile">👤<span>Perfil</span></button>
       </nav>
       <main class="content">
         <div class="row-between">
@@ -242,22 +242,22 @@
       </main>
     </section>
 
-    <!-- Perfil -->
-    <section id="view-profile" class="view hidden">
+    <!-- Inicio -->
+    <section id="view-home" class="view hidden">
       <header class="topbar">
-        <h1>👤 <span class="grad-text">Mi perfil</span></h1>
-        <button id="btn-logout-profile" class="btn-icon" title="Salir">⏻</button>
+        <h1>🏠 <span class="grad-text">Inicio</span></h1>
+        <button id="btn-logout-home" class="btn-icon" title="Salir">⏻</button>
       </header>
       <nav class="bottom-nav">
+        <button class="nav-btn active" data-view="home">🏠<span>Inicio</span></button>
         <button class="nav-btn" data-view="matches">📅<span>Partidos</span></button>
         <button class="nav-btn" data-view="teams">👕<span>Equipos</span></button>
         <button class="nav-btn" data-view="ranking">🏆<span>Ranking</span></button>
-        <button class="nav-btn active" data-view="profile">👤<span>Perfil</span></button>
       </nav>
       <main class="content">
-        <div id="profile-card" class="card"></div>
-        <h2>Mis partidos</h2>
-        <div id="profile-matches"></div>
+        <div id="home-card" class="card"></div>
+        <h2>Mis últimos partidos</h2>
+        <div id="home-recent"></div>
       </main>
     </section>
   </div>

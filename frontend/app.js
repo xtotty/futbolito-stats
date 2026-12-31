@@ -117,12 +117,12 @@ document.querySelectorAll(".nav-btn").forEach((btn) => {
     if (view === "matches") loadMatches();
     if (view === "teams") loadTeams();
     if (view === "ranking") loadRanking();
-    if (view === "profile") loadProfile();
+    if (view === "home") loadHome();
     show("view-" + view);
   });
 });
 
-["btn-logout", "btn-logout-teams", "btn-logout-ranking", "btn-logout-profile"].forEach(
+["btn-logout", "btn-logout-teams", "btn-logout-ranking", "btn-logout-home"].forEach(
   (id) => $(id).addEventListener("click", logout)
 );
 
@@ -566,59 +566,61 @@ $("form-history").addEventListener("submit", async (e) => {
   }
 });
 
-// ---------- Perfil ----------
-async function loadProfile() {
-  show("view-profile");
-  try {
-    const data = await api("/me");
-    currentUser = data.user;
-    const streakFire = data.streak >= 2 ? " 🔥".repeat(Math.min(data.streak, 3)) : "";
-    $("profile-card").innerHTML = `
-      <div class="profile-header">
-        <div class="profile-avatar">${escapeHtml(data.user.name.slice(0, 1).toUpperCase())}</div>
-        <div>
-          <div class="profile-name">${escapeHtml(data.user.name)}</div>
-          <div class="profile-team">${POS_LABEL[data.user.position] || data.user.position}${data.team_name ? " · 👕 " + escapeHtml(data.team_name) : ""}</div>
-        </div>
+// ---------- Inicio ----------
+function renderHome(d) {
+  currentUser = d.user;
+  const streakFire = d.streak >= 2 ? " 🔥".repeat(Math.min(d.streak, 3)) : "";
+  $("home-card").innerHTML = `
+    <div class="profile-header">
+      <div class="profile-avatar">${escapeHtml(d.user.name.slice(0, 1).toUpperCase())}</div>
+      <div>
+        <div class="profile-name">¡Hola, ${escapeHtml(d.user.name)}! 👋</div>
+        <div class="profile-team">${POS_LABEL[d.user.position] || d.user.position}${d.team_name ? " · 👕 " + escapeHtml(d.team_name) : ""}</div>
       </div>
-      <div class="profile-stats">
-        <div class="stat-box"><div class="stat-value">${data.goals}</div><div class="stat-label">Goles</div></div>
-        <div class="stat-box"><div class="stat-value">${data.assists}</div><div class="stat-label">Asist.</div></div>
-        <div class="stat-box"><div class="stat-value">${data.points}</div><div class="stat-label">Puntos</div></div>
-        <div class="stat-box"><div class="stat-value">${data.matches_played}</div><div class="stat-label">Partidos</div></div>
-      </div>
-      <div class="mvp-line">
-        👑 MVP: <strong>${data.mvp_count}</strong>
-        · Racha: <strong>${data.streak}</strong>${streakFire}
-        · 🗳️ Votos recibidos: <strong>${data.votes_received}</strong>
-      </div>`;
-    await loadMyMatches();
-  } catch (err) {
-    toast(err.message);
-  }
-}
-
-async function loadMyMatches() {
-  const rows = await api("/me/matches");
-  const list = $("profile-matches");
-  list.innerHTML = "";
-  if (!rows.length) {
-    list.innerHTML = '<p class="hint">Todavía no te has anotado en ningún partido.</p>';
+    </div>
+    <div class="profile-stats">
+      <div class="stat-box"><div class="stat-value">${d.goals}</div><div class="stat-label">Goles</div></div>
+      <div class="stat-box"><div class="stat-value">${d.assists}</div><div class="stat-label">Asist.</div></div>
+      <div class="stat-box"><div class="stat-value">${d.points}</div><div class="stat-label">Puntos</div></div>
+      <div class="stat-box"><div class="stat-value">${d.matches_played}</div><div class="stat-label">Partidos</div></div>
+    </div>
+    <div class="mvp-line">
+      👑 MVP: <strong>${d.mvp_count}</strong>
+      · Racha: <strong>${d.streak}</strong>${streakFire}
+      · 🗳️ Votos: <strong>${d.votes_received}</strong>
+    </div>
+    <div class="mvp-line" style="margin-top:8px">
+      🏆 ${d.rank ? `Vas <strong>#${d.rank}</strong> de ${d.total_players}` : "Aún sin puntos en el ranking"}${d.leader && d.rank !== 1 ? ` · Líder: <strong>${escapeHtml(d.leader.name)}</strong> (${d.leader.points} pts)` : ""}
+    </div>`;
+  const rec = $("home-recent");
+  rec.innerHTML = "";
+  if (!d.recent.length) {
+    rec.innerHTML =
+      '<p class="hint">Todavía no te has anotado en ningún partido. ¡Anotate en el próximo!</p>';
     return;
   }
-  rows.forEach((r, i) => {
+  d.recent.forEach((r, i) => {
     const div = document.createElement("div");
     div.className = "pm-row";
     div.style.animationDelay = `${i * 0.04}s`;
     div.innerHTML = `
       <div class="pm-info">
         <div class="pm-teams">${escapeHtml(r.team_a_name)} vs ${escapeHtml(r.team_b_name)}${r.was_mvp ? " 👑" : ""}</div>
-        <div class="pm-meta">${formatDate(r.match_date)}${r.description ? " · " + escapeHtml(r.description) : ""}</div>
+        <div class="pm-meta">${formatDate(r.match_date)} · ⚽ ${r.goals} · 🅰️ ${r.assists}</div>
       </div>
-      <div class="pm-stats">⚽ ${r.goals} · 🅰️ ${r.assists}</div>`;
+      <div style="color:var(--dim)">›</div>`;
     div.addEventListener("click", () => openMatch(r.id));
-    list.appendChild(div);
+    rec.appendChild(div);
   });
+}
+
+async function loadHome() {
+  show("view-home");
+  try {
+    renderHome(await api("/home"));
+  } catch (err) {
+    toast(err.message);
+  }
 }
 
 // ---------- Utils ----------
@@ -651,12 +653,12 @@ $("btn-retry").addEventListener("click", () => enterApp());
 async function enterApp() {
   showLoading("Conectando...");
   try {
-    const data = await api("/me", {}, {
+    const data = await api("/home", {}, {
       retries: 4,
       onWait: () => showLoading("Despertando el servidor, un momento..."),
     });
-    currentUser = data.user;
-    await loadMatches();
+    show("view-home");
+    renderHome(data);
   } catch (err) {
     if (!token) return;
     showConnError(err.message);

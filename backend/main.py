@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from datetime import date
 
 from fastapi import FastAPI, Header, HTTPException
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -25,6 +26,7 @@ IS_PG = bool(DATABASE_URL)
 if IS_PG:
     import psycopg
     from psycopg.rows import dict_row
+    from psycopg_pool import ConnectionPool
 
     UNIQUE_ERRORS = (psycopg.errors.UniqueViolation,)
 else:
@@ -38,13 +40,43 @@ class PGConnection:
         self._raw = raw
 
     def execute(self, sql, params=()):
+        self._raw._fb_last_use = time.monotonic()
         return self._raw.execute(sql.replace("?", "%s"), params)
 
     def commit(self):
         self._raw.commit()
 
+    def rollback(self):
+        self._raw.rollback()
+
     def close(self):
-        self._raw.close()
+        pass
+
+
+_pool = None
+
+
+def _pool_check(conn):
+    last = getattr(conn, "_fb_last_use", 0)
+    if time.monotonic() - last < 30:
+        return
+    conn.execute("SELECT 1")
+    conn._fb_last_use = time.monotonic()
+
+
+def _get_pool():
+    global _pool
+    if _pool is None:
+        _pool = ConnectionPool(
+            DATABASE_URL,
+            min_size=1,
+            max_size=5,
+            max_idle=240,
+            timeout=30,
+            check=_pool_check,
+            kwargs={"row_factory": dict_row, "prepare_threshold": 0},
+        )
+    return _pool
 
 
 class SQLiteConnection:
@@ -66,17 +98,26 @@ class SQLiteConnection:
 @contextmanager
 def get_db():
     if IS_PG:
-        conn = PGConnection(psycopg.connect(DATABASE_URL, row_factory=dict_row, prepare_threshold=0))
+        with _get_pool().connection() as raw:
+            conn = PGConnection(raw)
+            try:
+                yield conn
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                raise
+            finally:
+                conn.close()
     else:
         raw = sqlite3.connect(DB_PATH)
         raw.row_factory = sqlite3.Row
         raw.execute("PRAGMA foreign_keys = ON")
         conn = SQLiteConnection(raw)
-    try:
-        yield conn
-        conn.commit()
-    finally:
-        conn.close()
+        try:
+            yield conn
+            conn.commit()
+        finally:
+            conn.close()
 
 
 def table_columns(conn, table):
@@ -267,6 +308,7 @@ class HistoryIn(BaseModel):
 
 
 app = FastAPI(title="Futbolito Stats")
+app.add_middleware(GZipMiddleware, minimum_size=500)
 
 
 @app.on_event("startup")
@@ -464,31 +506,19 @@ def create_match(data: MatchIn, authorization: str | None = Header(default=None)
     return get_match(match_id, authorization)
 
 
-def match_names(db, match):
-    ta = db.execute("SELECT name FROM teams WHERE id = ?", (match["team_a_id"],)).fetchone() if match["team_a_id"] else None
-    tb = db.execute("SELECT name FROM teams WHERE id = ?", (match["team_b_id"],)).fetchone() if match["team_b_id"] else None
-    return (ta["name"] if ta else match["team_a"]), (tb["name"] if tb else match["team_b"])
-
-
 @app.get("/api/matches")
 def list_matches(authorization: str | None = Header(default=None)):
     get_current_user(authorization)
     with get_db() as db:
         rows = db.execute(
             """
-            SELECT m.*,
+            SELECT m.*, m.team_a AS team_a_name, m.team_b AS team_b_name,
                    (SELECT COUNT(*) FROM match_players mp WHERE mp.match_id = m.id) AS player_count
             FROM matches m
             ORDER BY m.match_date DESC, m.id DESC
             """
         ).fetchall()
-    result = []
-    with get_db() as db:
-        for m in rows:
-            d = dict(m)
-            d["team_a_name"], d["team_b_name"] = match_names(db, m)
-            result.append(d)
-    return result
+    return [dict(r) for r in rows]
 
 
 def match_detail(db: sqlite3.Connection, match_id: int):
@@ -515,7 +545,7 @@ def match_detail(db: sqlite3.Connection, match_id: int):
         (match_id,),
     ).fetchall()
     m = dict(match)
-    m["team_a_name"], m["team_b_name"] = match_names(db, match)
+    m["team_a_name"], m["team_b_name"] = m["team_a"], m["team_b"]
     return m, [dict(p) for p in players], [dict(v) for v in votes]
 
 
@@ -653,7 +683,34 @@ def compute_mvps(db: sqlite3.Connection, match_id: int):
     return mvps
 
 
-def mvp_stats_map(db: sqlite3.Connection):
+def compute_all_mvps(db):
+    """MVP oficial de todos los partidos en una sola consulta."""
+    rows = db.execute(
+        """
+        WITH vote_counts AS (
+            SELECT match_id, voted_user_id AS uid, COUNT(*) AS votes
+            FROM mvp_votes GROUP BY match_id, voted_user_id
+        )
+        SELECT match_id, team, user_id, name FROM (
+            SELECT mp.match_id, mp.team, mp.user_id, u.name,
+                   ROW_NUMBER() OVER (
+                       PARTITION BY mp.match_id, mp.team
+                       ORDER BY COALESCE(vc.votes, 0) DESC, mp.goals DESC, mp.assists DESC, u.name
+                   ) AS rn
+            FROM match_players mp
+            JOIN users u ON u.id = mp.user_id
+            LEFT JOIN vote_counts vc ON vc.match_id = mp.match_id AND vc.uid = mp.user_id
+            WHERE COALESCE(vc.votes, 0) > 0
+        ) t WHERE rn = 1
+        """
+    ).fetchall()
+    out = {}
+    for r in rows:
+        out.setdefault(r["match_id"], {})[r["team"]] = {"id": r["user_id"], "name": r["name"]}
+    return out
+
+
+def mvp_stats_map(db):
     """Para cada jugador: veces MVP, racha actual y votos recibidos."""
     users = db.execute("SELECT id FROM users").fetchall()
     stats = {u["id"]: {"mvp_count": 0, "streak": 0, "votes_received": 0} for u in users}
@@ -667,10 +724,9 @@ def mvp_stats_map(db: sqlite3.Connection):
     ).fetchall():
         if r["user_id"] in stats:
             stats[r["user_id"]]["mvp_count"] += r["mvps"]
-    matches = db.execute("SELECT id FROM matches ORDER BY match_date, id").fetchall()
-    for m in matches:
-        mvps = compute_mvps(db, m["id"])
-        winners = {v["id"] for v in mvps.values() if v}
+    all_mvps = compute_all_mvps(db)
+    for m in db.execute("SELECT id FROM matches ORDER BY match_date, id").fetchall():
+        winners = {v["id"] for v in all_mvps.get(m["id"], {}).values() if v}
         for uid, s in stats.items():
             if uid in winners:
                 s["mvp_count"] += 1
@@ -700,35 +756,35 @@ def timeline(authorization: str | None = Header(default=None)):
     get_current_user(authorization)
     with get_db() as db:
         matches = db.execute("SELECT * FROM matches ORDER BY match_date, id").fetchall()
-        out = []
-        for m in matches:
-            players = db.execute(
-                """
-                SELECT mp.goals, u.name FROM match_players mp
-                JOIN users u ON u.id = mp.user_id WHERE mp.match_id = ?
-                """,
-                (m["id"],),
-            ).fetchall()
-            ta = db.execute("SELECT name FROM teams WHERE id = ?", (m["team_a_id"],)).fetchone() if m["team_a_id"] else None
-            tb = db.execute("SELECT name FROM teams WHERE id = ?", (m["team_b_id"],)).fetchone() if m["team_b_id"] else None
-            top = None
-            if players:
-                best = sorted(players, key=lambda r: (-r["goals"], r["name"].lower()))[0]
-                if best["goals"] > 0:
-                    top = {"name": best["name"], "goals": best["goals"]}
-            mvps = compute_mvps(db, m["id"])
-            out.append(
-                {
-                    "id": m["id"],
-                    "match_date": m["match_date"],
-                    "description": m["description"],
-                    "team_a_name": ta["name"] if ta else m["team_a"],
-                    "team_b_name": tb["name"] if tb else m["team_b"],
-                    "player_count": len(players),
-                    "top_scorer": top,
-                    "mvps": mvps,
-                }
-            )
+        all_mvps = compute_all_mvps(db)
+        by_match = {}
+        for r in db.execute(
+            """
+            SELECT mp.match_id, mp.goals, u.name
+            FROM match_players mp JOIN users u ON u.id = mp.user_id
+            """
+        ).fetchall():
+            by_match.setdefault(r["match_id"], []).append(r)
+    out = []
+    for m in matches:
+        players = by_match.get(m["id"], [])
+        top = None
+        if players:
+            best = sorted(players, key=lambda r: (-r["goals"], r["name"].lower()))[0]
+            if best["goals"] > 0:
+                top = {"name": best["name"], "goals": best["goals"]}
+        out.append(
+            {
+                "id": m["id"],
+                "match_date": m["match_date"],
+                "description": m["description"],
+                "team_a_name": m["team_a"],
+                "team_b_name": m["team_b"],
+                "player_count": len(players),
+                "top_scorer": top,
+                "mvps": all_mvps.get(m["id"], {}),
+            }
+        )
     return out
 
 
@@ -739,26 +795,77 @@ def my_matches(authorization: str | None = Header(default=None)):
         rows = db.execute(
             """
             SELECT m.id, m.match_date, m.description, mp.team, mp.goals, mp.assists,
-                   ta.name AS team_a_name, tb.name AS team_b_name
+                   m.team_a AS team_a_name, m.team_b AS team_b_name
             FROM match_players mp
             JOIN matches m ON m.id = mp.match_id
-            LEFT JOIN teams ta ON ta.id = m.team_a_id
-            LEFT JOIN teams tb ON tb.id = m.team_b_id
             WHERE mp.user_id = ?
             ORDER BY m.match_date DESC, m.id DESC
             """,
             (user["id"],),
         ).fetchall()
-        mvps_cache = {}
-        out = []
-        for r in rows:
-            if r["id"] not in mvps_cache:
-                mv = compute_mvps(db, r["id"])
-                mvps_cache[r["id"]] = {s: (v["id"] if v else None) for s, v in mv.items()}
-            d = dict(r)
-            d["was_mvp"] = mvps_cache[r["id"]].get(r["team"]) == user["id"]
-            out.append(d)
+        all_mvps = compute_all_mvps(db)
+    out = []
+    for r in rows:
+        d = dict(r)
+        mv = all_mvps.get(r["id"], {})
+        d["was_mvp"] = bool(mv.get(r["team"]) and mv[r["team"]]["id"] == user["id"])
+        out.append(d)
     return out
+
+
+@app.get("/api/home")
+def home(authorization: str | None = Header(default=None)):
+    user = get_current_user(authorization)
+    uid = user["id"]
+    with get_db() as db:
+        row = db.execute(totals_sql() + " WHERE u.id = ?", (uid,)).fetchone()
+        stats = mvp_stats_map(db).get(uid, {"mvp_count": 0, "streak": 0, "votes_received": 0})
+        all_rows = db.execute(totals_sql()).fetchall()
+        recent = db.execute(
+            """
+            SELECT m.id, m.match_date, mp.team, mp.goals, mp.assists,
+                   m.team_a AS team_a_name, m.team_b AS team_b_name
+            FROM match_players mp
+            JOIN matches m ON m.id = mp.match_id
+            WHERE mp.user_id = ?
+            ORDER BY m.match_date DESC, m.id DESC
+            LIMIT 5
+            """,
+            (uid,),
+        ).fetchall()
+        all_mvps = compute_all_mvps(db)
+    points = row["goals"] * POINTS_GOAL + row["assists"] * POINTS_ASSIST
+    ranking = [
+        {
+            "id": r["id"],
+            "name": r["name"],
+            "points": r["goals"] * POINTS_GOAL + r["assists"] * POINTS_ASSIST,
+        }
+        for r in all_rows
+    ]
+    ranking.sort(key=lambda p: (-p["points"], p["name"].lower()))
+    my_rank = next((i + 1 for i, p in enumerate(ranking) if p["id"] == uid), None)
+    recent_out = []
+    for r in recent:
+        d = dict(r)
+        mv = all_mvps.get(r["id"], {})
+        d["was_mvp"] = bool(mv.get(r["team"]) and mv[r["team"]]["id"] == uid)
+        recent_out.append(d)
+    return {
+        "user": user_dict(row),
+        "team_name": row["team_name"],
+        "goals": row["goals"],
+        "assists": row["assists"],
+        "points": points,
+        "matches_played": row["matches_played"],
+        "mvp_count": stats["mvp_count"],
+        "streak": stats["streak"],
+        "votes_received": stats["votes_received"],
+        "rank": my_rank,
+        "total_players": len(ranking),
+        "leader": ranking[0] if ranking else None,
+        "recent": recent_out,
+    }
 
 
 # ---------- Estadísticas pasadas ----------
